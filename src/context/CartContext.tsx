@@ -1,14 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Product } from '../services/db';
 
-export interface CartItem {
-  productId: string;
-  productName: string;
-  price: number;
-  quantity: number;
-  unit: string;
-  image: string;
-}
+import { addLine, cartTotals } from '../services/cart';
+import type { CartItem } from '../services/cart';
+export type { CartItem } from '../services/cart';
 
 interface CartContextType {
   cart: CartItem[];
@@ -26,45 +21,21 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [cart, setCart] = useState<CartItem[]>([]);
-
-  useEffect(() => {
-    const storedCart = localStorage.getItem('farmfresh_cart');
-    if (storedCart) {
-      try {
-        setCart(JSON.parse(storedCart));
-      } catch (e) {
-        console.error('Failed to parse cart from local storage', e);
-      }
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('farmfresh_cart') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
     }
-  }, []);
+  });
 
   useEffect(() => {
     localStorage.setItem('farmfresh_cart', JSON.stringify(cart));
   }, [cart]);
 
   const addToCart = (product: Product, quantity: number = 1) => {
-    setCart(prevCart => {
-      const existingItemIndex = prevCart.findIndex(item => item.productId === product.id);
-
-      if (existingItemIndex > -1) {
-        const updatedCart = [...prevCart];
-        updatedCart[existingItemIndex].quantity += quantity;
-        return updatedCart;
-      }
-
-      return [
-        ...prevCart,
-        {
-          productId: product.id,
-          productName: product.name,
-          price: product.price,
-          quantity: quantity,
-          unit: product.unit,
-          image: product.image
-        }
-      ];
-    });
+    setCart(previous => addLine(previous, product, quantity));
   };
 
   const removeFromCart = (productId: string) => {
@@ -89,12 +60,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('farmfresh_cart');
   };
 
-  const cartCount = cart.reduce((count, item) => count + item.quantity, 0);
-
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const tax = Math.round(subtotal * 0.05 * 100) / 100; // 5% GST on dairy
-  const deliveryCharge = subtotal > 0 && subtotal < 500 ? 30 : 0; // Free delivery above 500
-  const totalAmount = subtotal + tax + deliveryCharge;
+  const { cartCount, subtotal, tax, deliveryCharge, totalAmount } = cartTotals(cart);
 
   return (
     <CartContext.Provider

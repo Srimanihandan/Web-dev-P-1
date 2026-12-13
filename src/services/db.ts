@@ -421,7 +421,7 @@ class DBService {
     const data = localStorage.getItem(`farmfresh_${key}`);
     if (!data) {
       localStorage.setItem(`farmfresh_${key}`, JSON.stringify(initialData));
-      return initialData;
+      return structuredClone(initialData);
     }
     return JSON.parse(data);
   }
@@ -487,6 +487,7 @@ class DBService {
   saveOrder(order: Order): void {
     const orders = this.getOrders();
     const index = orders.findIndex(o => o.id === order.id);
+    const wasPaid = index >= 0 && orders[index].paymentStatus === 'paid';
     if (index >= 0) {
       orders[index] = order;
     } else {
@@ -495,7 +496,7 @@ class DBService {
     this.setStorage('orders', orders);
 
     // Update product stock
-    if (index === -1 && order.paymentStatus === 'paid') {
+    if (!wasPaid && order.paymentStatus === 'paid') {
       const products = this.getProducts();
       order.items.forEach(item => {
         const p = products.find(prod => prod.id === item.productId);
@@ -554,7 +555,9 @@ class DBService {
 
   savePayment(pay: PaymentRecord): void {
     const payments = this.getPayments();
-    payments.unshift(pay);
+    const existing = payments.findIndex(item => item.id === pay.id);
+    if (existing < 0) payments.unshift(pay);
+    else payments[existing] = pay;
     this.setStorage('payments', payments);
   }
 
@@ -607,37 +610,26 @@ class DBService {
     const bookings = this.getBookings();
     const payments = this.getPayments().filter(p => p.status === 'success');
 
-    const totalSales = orders.reduce((acc, o) => acc + o.totalAmount, 0);
-    const totalSubscriptions = subs.reduce((acc, s) => acc + s.totalPaid, 0); // Active subscription revenue
-    const totalRevenue = payments.reduce((acc, p) => acc + p.amount, 0);
-    
-    // Log for analytics or bypass TS unused check
-    console.log(`Analytics compiled. Sales: ${totalSales}, Subscriptions: ${totalSubscriptions}`);
+    const totalRevenue = payments.reduce((amount, p) => amount + p.amount, 0);
+    const categorySales: Record<string, number> = {};
 
-    const monthlySales: { [key: string]: number } = {};
-    const categorySales: { [key: string]: number } = {};
-
-    payments.forEach(p => {
-      const date = new Date(p.createdAt);
-      const monthStr = date.toLocaleString('default', { month: 'short' });
-      monthlySales[monthStr] = (monthlySales[monthStr] || 0) + p.amount;
+    // Group successful payments by year and month, including zero-activity months.
+    const now = new Date();
+    const salesTrend = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1);
+      const row = {
+        name: date.toLocaleString('en', { month: 'short' }),
+        sales: 0, subscriptions: 0, orders: 0
+      };
+      for (const payment of payments) {
+        const posted = new Date(payment.createdAt);
+        if (posted.getFullYear() !== date.getFullYear() || posted.getMonth() !== date.getMonth()) continue;
+        row.sales += payment.amount;
+        if (payment.type === 'subscription') row.subscriptions += payment.amount;
+        if (payment.type === 'order') row.orders += payment.amount;
+      }
+      return row;
     });
-
-    // Let's create proper months in order for charts
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const currentMonthIdx = new Date().getMonth();
-    const last6Months = [];
-    for (let i = 5; i >= 0; i--) {
-      const idx = (currentMonthIdx - i + 12) % 12;
-      last6Months.push(months[idx]);
-    }
-
-    const salesTrend = last6Months.map(m => ({
-      name: m,
-      sales: Math.round((monthlySales[m] || 0) + Math.random() * 5000 + 15000), // Adding seed data for graph
-      subscriptions: Math.round((monthlySales[m] || 0) * 0.4 + Math.random() * 3000 + 8000),
-      orders: Math.round((monthlySales[m] || 0) * 0.6 + Math.random() * 2000 + 7000),
-    }));
 
     // Category Sales
     orders.forEach(o => {
@@ -652,17 +644,6 @@ class DBService {
       name: key,
       value: categorySales[key]
     }));
-
-    // If categoryData is empty, use default data
-    if (categoryData.length === 0) {
-      categoryData.push(
-        { name: 'Milk', value: 45000 },
-        { name: 'Ghee', value: 35000 },
-        { name: 'Paneer', value: 15000 },
-        { name: 'Curd', value: 10000 },
-        { name: 'Butter', value: 5000 }
-      );
-    }
 
     return {
       totalRevenue,

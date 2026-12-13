@@ -23,3 +23,9 @@ Open the URL printed by Vite. Add a product to the cart, change the quantity and
 ## Demo boundaries
 
 The data service persists records in the current browser's `localStorage`. The [payment modal](src/components/RazorpayModal.tsx) simulates checkout. No payment is processed. Use fictional account and payment details.
+
+## Checks
+
+Run `npm test` with Node.js 24 to exercise [cart totals and storage](tests/store.test.mjs) without a database. The checks include the ₹500 delivery threshold, repeated payments, stock changes and a month with no sales. The dashboard totals only the sample transactions stored in the browser.
+
+[GitHub Actions](https://github.com/Srimanihandan/Web-dev-P-1/actions/workflows/verify.yml) also builds the storefront and [opens it in Chrome](tests/browser.cjs). It adds an item twice, reloads the cart and verifies that the quantity is still two. The check ends before checkout.
